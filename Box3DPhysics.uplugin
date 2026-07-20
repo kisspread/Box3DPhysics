@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Box3D Physics",
+	"Description": "MVP integration of Erin Catto's Box3D physics engine (pure C17).",
+	"Category": "Physics",
+	"CreatedBy": "Box3DPhysics",
+	"Modules": [
+		{
+			"Name": "Box3DPhysics",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
