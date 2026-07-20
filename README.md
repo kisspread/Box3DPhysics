@@ -1,10 +1,10 @@
 # Box3DPhysics
 
-> An **unofficial, just-for-fun** Unreal Engine plugin that integrates Erin Catto's
+> An **unofficial, not for BP, just-for-fun** Unreal Engine plugin that integrates Erin Catto's
 > [Box3D](https://github.com/erincatto/box3d) physics engine, and mirrors the same
 > demo scenes with UE's built-in **Chaos** so the two can be compared side by side.
 >
-> 这是一个**非严肃**的玩具项目：主要目的是对比 box3d 与 Chaos 在大规模刚体场景
+> 这不是一个严肃的项目，并没有提供蓝图API调用Box3D：主要目的是对比 box3d 与 Chaos 在大规模刚体场景
 > 下的基本性能差异，顺便把玩 box3d 的官方 sample。不要用于生产。
 
 ## What it does / 功能
@@ -56,8 +56,6 @@ git clone --recurse-submodules <this-repo>
 
 ## 对比测试注意
 
-- **分别测试**：两个引擎同时跑会互相抢 CPU，帧率互相污染。同一张地图先后只
-  启用一侧，用 `stat unit` 记录。
 - Chaos 免坐标换算（主场优势）；box3d 固定 60Hz/4 substeps，Chaos 用项目默认
   步长；Chaos 侧目前每帧全量同步（box3d 侧只同步动过的 body）。
 - Chaos 会撞关卡里其他碰撞体（box3d 世界是隔离的），对比时注意清场。
