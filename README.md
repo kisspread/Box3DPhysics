@@ -7,7 +7,7 @@
 > 这不是一个严肃的项目，并没有提供蓝图API调用Box3D：主要目的是对比 box3d 与 Chaos 在大规模刚体场景
 > 下的基本性能差异，顺便把玩 box3d 的官方 sample。不要用于生产。
 
-[Test Video](https://github.com/kisspread/Box3DPhysics)
+[Test Result(Bilibili)](https://www.bilibili.com/video/BV12jKs6FE5Z)
 
 ## What it does / 功能
 
