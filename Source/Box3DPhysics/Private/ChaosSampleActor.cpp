@@ -1,5 +1,6 @@
 #include "ChaosSampleActor.h"
 #include "ChaosSampleSubsystem.h"
+#include "WasherMeshBuilder.h"
 #include "Engine/World.h"
 
 AChaosSampleActor::AChaosSampleActor()
@@ -38,6 +39,7 @@ void AChaosSampleActor::BeginPlay()
 	case EChaosSample::BoxTower: BuildBoxTower(Subsystem, SampleOrigin); break;
 	case EChaosSample::Dominoes: BuildDominoes(Subsystem, SampleOrigin); break;
 	case EChaosSample::BulletStack: BuildBulletStack(Subsystem, SampleOrigin); break;
+	case EChaosSample::Washer: BuildWasher(Subsystem, SampleOrigin); break;
 	}
 
 	Subsystem->FlushPendingAdds();
@@ -51,6 +53,21 @@ void AChaosSampleActor::Tick(float DeltaTime)
 	if (bTogglesInitialized && (bEnableStateColoring != bAppliedColoring || bCastShadow != bAppliedShadow))
 	{
 		ApplyToggles();
+	}
+
+	if (Sample == EChaosSample::Washer && Subsystem && WasherBodyId != INDEX_NONE)
+	{
+		// Chaos kinematic bodies follow their kinematic target (velocity does not integrate
+		// them, unlike box3d). Advance -25 deg/s about UE +Y (matches the box3d drum) plus
+		// the same tiny drift, and mirror the PMC visual to the same transform.
+		WasherAngleDeg -= 25.0f * DeltaTime;
+		WasherCenter += FVector(0.1, 0.0, -0.2) * DeltaTime;
+		const FTransform Target(FQuat(FVector(0.0, 1.0, 0.0), FMath::DegreesToRadians(WasherAngleDeg)), WasherCenter);
+		Subsystem->SetKinematicTargetTransform(WasherBodyId, Target);
+		if (WasherMesh)
+		{
+			WasherMesh->SetWorldTransform(Target);
+		}
 	}
 
 	if (Sample == EChaosSample::BulletStack && bRepeatLaunch)
@@ -165,4 +182,63 @@ void AChaosSampleActor::LaunchBullet()
 	Opt.InitialVelocity = FVector(-500.0f * 100.0f, 0.0, 0.0); // 500 m/s
 	Subsystem->SpawnSphereEx(U(SampleOrigin, 20.5f, 5.5f, 0.0f), FRotator::ZeroRotator, 25.0f, 10000.0f, Opt);
 	++LaunchCount;
+}
+
+// ----------------------------------------------------------------------------
+// Chaos mirror of Benchmark/Washer. Same geometry as the box3d side
+// (WasherMeshBuilder plates), but collision uses one Chaos body built from 40
+// oriented FKBoxElem plates instead of convex hulls: each plate is nearly
+// rectangular (the trapezoid taper across r1..r2 is < 5% of its width), so a
+// fitted box is equivalent within the plates' 10% angular overlap tolerance.
+// Drive differs by engine: box3d kinematic bodies integrate their velocity,
+// Chaos kinematic bodies follow the kinematic target set each tick (see Tick).
+// ----------------------------------------------------------------------------
+
+void AChaosSampleActor::BuildWasher(UChaosSampleSubsystem* Sub, const FVector& Origin)
+{
+	TArray<WasherMeshBuilder::FPlate> Plates;
+	WasherMeshBuilder::BuildPlates(Plates);
+
+	TArray<FTransform> LocalPlates;
+	TArray<FVector> LocalHalfExtents;
+	LocalPlates.Reserve(Plates.Num());
+	LocalHalfExtents.Reserve(Plates.Num());
+	for (const WasherMeshBuilder::FPlate& Plate : Plates)
+	{
+		LocalPlates.Add(FTransform(Plate.Rotation, Plate.Center));
+		LocalHalfExtents.Add(Plate.HalfExtents);
+	}
+
+	WasherCenter = U(Origin, 0.0f, 21.0f, 0.0f);
+	WasherAngleDeg = 0.0f;
+
+	FChaosSpawnOptions DrumOptions;
+	DrumOptions.bKinematic = true;
+	DrumOptions.CollisionMarginFraction = BodyOptions.CollisionMarginFraction;
+	WasherBodyId = Sub->SpawnCompoundBoxEx(WasherCenter, FQuat::Identity,
+		LocalPlates, LocalHalfExtents, 1000.0f, DrumOptions);
+
+	UMaterialInterface* DrumMat = WasherMeshBuilder::MakeSolidColorMaterial(this, FLinearColor(WasherColor));
+	WasherMesh = WasherMeshBuilder::CreateDrumMesh(this, Root, Plates, DrumMat);
+	WasherMesh->SetWorldTransform(FTransform(FQuat::Identity, WasherCenter));
+
+	// Contents: 20x20x20 dynamic boxes, half extent 0.2 m, spacing 0.8 m, drum-centered.
+	const int32 GridCount = 20;
+	const float a = 0.2f;
+	float x = -2.0f * a * GridCount;
+	for (int32 i = 0; i < GridCount; ++i)
+	{
+		float y = -2.0f * a * GridCount + 21.0f;
+		for (int32 j = 0; j < GridCount; ++j)
+		{
+			float z = -2.0f * a * GridCount;
+			for (int32 k = 0; k < GridCount; ++k)
+			{
+				Sub->SpawnBoxEx(U(Origin, x, y, z), FRotator::ZeroRotator, FVector(a * 100.0f), 1000.0f, BodyOptions);
+				z += 4.0f * a;
+			}
+			y += 4.0f * a;
+		}
+		x += 4.0f * a;
+	}
 }

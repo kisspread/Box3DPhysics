@@ -57,6 +57,11 @@ struct FChaosSpawnOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bNeverSleep = false;
 
+	/** Kinematic body (Washer drum). Follows SetKinematicTargetTransform, ignores forces.
+	 *  Chaos kinematic bodies are NOT velocity-integrated, unlike box3d kinematic bodies. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bKinematic = false;
+
 	/** Per-spawn override of p.Chaos.Collision.MarginFraction during CreateGeometry only
 	 *  (the CVar is read inside CreateGeometry per call). Negative = leave project setting.
 	 *  Chaos default margin for a 10cm-thick box is 0.5cm (2*5cm*0.05); box3d's
@@ -98,6 +103,20 @@ public:
 
 	/** Impulse at a world location (Chaos units: kg*cm/s). */
 	void ApplyImpulseAtLocation(int32 RecordId, FVector Impulse, FVector WorldLocation);
+
+	/** Spawn one body from multiple oriented local boxes (compound; FKBoxElem supports
+	 *  Center + Rotation). LocalPlates/LocalHalfExtents are body-local (cm). No ISM
+	 *  instance - used for the Washer drum, whose visual is a PMC synced via
+	 *  SetKinematicTargetTransform. Returns record id, or INDEX_NONE. */
+	int32 SpawnCompoundBoxEx(FVector Location, FQuat Rotation, const TArray<FTransform>& LocalPlates,
+		const TArray<FVector>& LocalHalfExtents, float Density, const FChaosSpawnOptions& Options);
+
+	/** Kinematic target for a body spawned with bKinematic (Chaos kinematic bodies follow
+	 *  their kinematic target; velocity does not integrate them). */
+	void SetKinematicTargetTransform(int32 RecordId, const FTransform& Target);
+
+	/** Current body transform (UE cm). */
+	FTransform GetBodyTransform(int32 RecordId) const;
 
 	int32 NumBodies() const { return Records.Num(); }
 

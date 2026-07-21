@@ -63,6 +63,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Box3D Sample")
 	bool bCastShadow = false;
 
+	/** Washer: drum wall color (constant lit material built at runtime). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Box3D Sample")
+	FColor WasherColor = FColor(30, 100, 255);
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -80,9 +84,6 @@ private:
 	void BuildCharacterPlayground(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void BuildWasher(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void LaunchBullet();
-
-	/** Washer only: builds the drum visual (one PMC section, all plate hulls). */
-	void CreateWasherDrumVisual(const TArray<TArray<FVector>>& LocalHullPoints);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Root;

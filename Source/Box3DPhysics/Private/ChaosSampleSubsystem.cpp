@@ -315,7 +315,7 @@ int32 UChaosSampleSubsystem::SpawnBody(int32 BucketIndex, const FKAggregateGeom&
 	FPhysicsInterface::SetCcdEnabled_AssumesLocked(Handle, Options.bBullet);
 	FPhysicsInterface::SetSmoothEdgeCollisionsEnabled_AssumesLocked(Handle, false);
 	FPhysicsInterface::SetInertiaConditioningEnabled_AssumesLocked(Handle, true);
-	FPhysicsInterface::SetIsKinematic_AssumesLocked(Handle, Options.bStatic);
+	FPhysicsInterface::SetIsKinematic_AssumesLocked(Handle, Options.bStatic || Options.bKinematic);
 	FPhysicsInterface::SetMaxLinearVelocity_AssumesLocked(Handle, 150000.0f);
 	FPhysicsInterface::SetMaxAngularVelocity_AssumesLocked(Handle, 100.0f);
 	FPhysicsInterface::SetLinearDamping_AssumesLocked(Handle, Options.LinearDamping);
@@ -461,6 +461,49 @@ int32 UChaosSampleSubsystem::SpawnSphereEx(FVector Location, FRotator Rotation, 
 	Agg.SphereElems.Add(FKSphereElem(Radius));
 	const FTransform VisualOffset(FQuat::Identity, FVector::ZeroVector, FVector(Radius * 2.0f / 100.0f));
 	return SpawnBody(1, Agg, FTransform(Rotation, Location), Density, Options, VisualOffset);
+}
+
+int32 UChaosSampleSubsystem::SpawnCompoundBoxEx(FVector Location, FQuat Rotation,
+	const TArray<FTransform>& LocalPlates, const TArray<FVector>& LocalHalfExtents,
+	float Density, const FChaosSpawnOptions& Options)
+{
+	if (LocalPlates.Num() != LocalHalfExtents.Num() || LocalPlates.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+	FKAggregateGeom Agg;
+	for (int32 i = 0; i < LocalPlates.Num(); ++i)
+	{
+		FKBoxElem& Elem = Agg.BoxElems.AddDefaulted_GetRef();
+		const FVector& H = LocalHalfExtents[i];
+		Elem.X = H.X * 2.0f; // FKBoxElem extents are FULL sizes
+		Elem.Y = H.Y * 2.0f;
+		Elem.Z = H.Z * 2.0f;
+		Elem.Center = LocalPlates[i].GetLocation();
+		Elem.Rotation = LocalPlates[i].GetRotation().Rotator();
+	}
+	// No visual instance (INDEX_NONE bucket): the caller renders the compound itself.
+	return SpawnBody(INDEX_NONE, Agg, FTransform(Rotation, Location), Density, Options, FTransform::Identity);
+}
+
+void UChaosSampleSubsystem::SetKinematicTargetTransform(int32 RecordId, const FTransform& Target)
+{
+	if (!Records.IsValidIndex(RecordId) || !Records[RecordId].Handle)
+	{
+		return;
+	}
+	Records[RecordId].Handle->GetGameThreadAPI().SetKinematicTarget(
+		Chaos::FRigidTransform3(Target.GetLocation(), Target.GetRotation()));
+}
+
+FTransform UChaosSampleSubsystem::GetBodyTransform(int32 RecordId) const
+{
+	if (!Records.IsValidIndex(RecordId) || !Records[RecordId].Handle)
+	{
+		return FTransform::Identity;
+	}
+	const Chaos::FRigidBodyHandle_External& Body = Records[RecordId].Handle->GetGameThreadAPI();
+	return FTransform(Body.R(), Body.X());
 }
 
 void UChaosSampleSubsystem::FlushPendingAdds()

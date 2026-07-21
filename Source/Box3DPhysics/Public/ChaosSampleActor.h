@@ -17,7 +17,9 @@ enum class EChaosSample : uint8
 	/** Stacking/Dominoes: concentric rings of dominoes, first one gets an impulse. */
 	Dominoes,
 	/** Continuous/Bullet vs Stack: CCD bullet sphere vs box stack and thin wall. */
-	BulletStack
+	BulletStack,
+	/** Benchmark/Washer: kinematic compound-box drum churning 8000 boxes (mirrors box3d side). */
+	Washer
 };
 
 /**
@@ -59,6 +61,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chaos Sample")
 	bool bCastShadow = false;
 
+	/** Washer: drum color (constant lit material built at runtime). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chaos Sample")
+	FColor WasherColor = FColor(30, 100, 255);
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -69,10 +75,20 @@ private:
 	void BuildBoxTower(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void BuildDominoes(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void BuildBulletStack(UChaosSampleSubsystem* Sub, const FVector& Origin);
+	void BuildWasher(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void LaunchBullet();
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Root;
+
+	/** Washer drum visual (kinematic compound body has no ISM instance). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UProceduralMeshComponent> WasherMesh;
+
+	// Washer kinematic drive state (Chaos kinematic bodies follow their target transform).
+	int32 WasherBodyId = INDEX_NONE;
+	FVector WasherCenter = FVector::ZeroVector;
+	float WasherAngleDeg = 0.0f;
 
 	UChaosSampleSubsystem* Subsystem = nullptr;
 	FVector SampleOrigin = FVector::ZeroVector;

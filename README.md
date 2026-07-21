@@ -74,17 +74,34 @@ git clone --recurse-submodules <this-repo>
   反射变换，角速度作为赝矢量要额外取负号，见 `SpawnKinematicHullCompound`），
   另有官方同款微小漂移速度 (0.1, 0, -0.2) cm/s。内容物 20³=**8000 个动态盒**
   （半长 0.2m、间距 0.8m）堆在筒心。
-- **渲染**：滚筒无现成引擎 mesh，用 `UProceduralMeshComponent` 按同一份 hull 顶点生成
-  （每块板 6 面，法线按外朝自动翻面），每 tick `SetWorldTransform` 同步那一个
-  kinematic body——40 块板只同步一次；8000 内容盒走现有 ISM box bucket。
+- **渲染**：滚筒无现成引擎 mesh，用 `UProceduralMeshComponent` 按同一份板片顶点生成
+  （每块板 6 面 × **双面**——每个 quad 以相反绕序 + 相反法线各发一份，UE 单面剔除下
+  里外都可见；修掉了单绕序时"只从内部可见"的法线反向问题），每 tick
+  `SetWorldTransform` 同步那一个 kinematic body——40 块板只同步一次；8000 内容盒走
+  现有 ISM box bucket。滚筒材质为运行时构建的单色 lit 材质（常量 BaseColor +
+  Roughness 0.35，模式同 `MakeStateColorMaterial` 但不用 custom data），颜色走
+  actor 的 `WasherColor` 属性（默认蓝 `FColor(30,100,255)`）。几何/视觉/材质在
+  `WasherMeshBuilder.h` 共享，box3d 与 Chaos 两侧的滚筒逐顶点一致。
 - **API**：`UBox3DWorldSubsystem::SpawnKinematicHullCompound`（kinematic 复合 hull
   body，无 ISM 实例）+ `GetInstanceTransform`。
+- **Chaos 镜像**（`AChaosSampleActor` Sample = Washer）：同一个滚筒、同 8000 盒
+  （密度 1000 kg/m³ 对齐），差异点——
+  - 碰撞板：Chaos 侧用 40 个带 `Center`+`Rotation` 的 `FKBoxElem` 拟合板
+    （`SpawnCompoundBoxEx`），box3d 侧是 8 顶点 hull 梯形板；板片在 r1..r2 跨度上的
+    梯形收窄 < 板宽的 5%，且有 10% 角重叠兜底，等价性足够。
+  - 驱动：**box3d kinematic body 按速度积分，Chaos kinematic body 只跟随
+    kinematic target**——Chaos 侧由 actor 每 tick 推进角度（-25°/s 绕 UE +Y）+
+    同款漂移并 `SetKinematicTargetTransform`，视觉上两侧同速。
+  - Chaos 侧 margin 走 actor 的 `CollisionMarginFraction`（当前默认 0.2 = 2cm，
+    与 box3d speculative 触及距离对齐的那次修复）。
 - **这个场景说明什么**：非凸容器不是只有 triangle mesh 一条路——box3d 的惯例是
   **凸 hull 组合（compound）**，凸-凸碰撞比 mesh 快且稳；kinematic 驱动 + 8000 动态体
   持续翻滚接触正是 `GetWasherCapacity` 标注 60000 contact 的压测点，检验的是 solver
   在持续大量接触下的吞吐，而非堆叠静止场景。
 - **测试**：摆 `ABox3DSampleActor` → Sample 选 **Washer** → PIE。滚筒在 actor 上方
-  21m 处旋转搅盒；开 `stat unit` 看 8000 body + 复合滚筒的帧耗。
+  21m 处旋转搅盒；开 `stat unit` 看 8000 body + 复合滚筒的帧耗。并排对比：再摆一个
+  `AChaosSampleActor`（Sample = Washer，注意拉开间距，滚筒外径 36m），两侧应为
+  同款蓝色滚筒同步搅盒。
 
 ## 已知限制
 
