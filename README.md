@@ -7,7 +7,29 @@
 > 这不是一个严肃的项目，并没有提供蓝图API调用Box3D：主要目的是对比 box3d 与 Chaos 在大规模刚体场景
 > 下的基本性能差异，顺便把玩 box3d 的官方 sample。不要用于生产。
 
-[Test Result(Bilibili)](https://www.bilibili.com/video/BV12jKs6FE5Z)
+
+## Test Results / 测试结果
+
+📹 [演示视频（Bilibili）](https://www.bilibili.com/video/BV12jKs6FE5Z)
+
+测试场景为两张对比地图各测一遍（见 `Content/Maps/`）：**Dominoes**（30 圈约 5400 块骨牌连锁倒伏）和 **Washer**（40 块 hull 复合滚筒搅动 8000 个盒子）。两侧场景的布局、质量、摩擦、渲染管线逐项对齐。
+
+| 场景（Game 线程帧耗时） | Box3D | Chaos | 倍数 |
+|---|---|---|---|
+| Dominoes | 7–8 ms | 14–16 ms | ~2× |
+| Washer | 16–18 ms | 50–60 ms | ~3× |
+
+| Chaos · Washer (50–60ms) | Box3D · Washer (16–18ms) |
+|---|---|
+| ![Chaos Washer](docs/assets/webp/README_image.webp) | ![Box3D Washer](docs/assets/webp/README_image-1.webp) |
+
+| Chaos · Dominoes (14–16ms) | Box3D · Dominoes (7–8ms) |
+|---|---|
+| ![Chaos Dominoes](docs/assets/webp/README_image-2.webp) | ![Box3D Dominoes](docs/assets/webp/README_image-3.webp) |
+
+> ⚠️ **公平性声明**：本对比不保证绝对公平，只求表现上尽量一致。已知差异见下文
+> 「对比测试注意」——坐标换算、步长策略、同步路径、接触边距机制等均未严格拉平。
+> 结论请理解为"开箱配置下的大致体感差距"，而非严格的求解器 benchmark。
 
 ## What it does / 功能
 
