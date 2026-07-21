@@ -120,10 +120,7 @@ git clone --recurse-submodules <this-repo>
   **凸 hull 组合（compound）**，凸-凸碰撞比 mesh 快且稳；kinematic 驱动 + 8000 动态体
   持续翻滚接触正是 `GetWasherCapacity` 标注 60000 contact 的压测点，检验的是 solver
   在持续大量接触下的吞吐，而非堆叠静止场景。
-- **测试**：摆 `ABox3DSampleActor` → Sample 选 **Washer** → PIE。滚筒在 actor 上方
-  21m 处旋转搅盒；开 `stat unit` 看 8000 body + 复合滚筒的帧耗。并排对比：再摆一个
-  `AChaosSampleActor`（Sample = Washer，注意拉开间距，滚筒外径 36m），两侧应为
-  同款蓝色滚筒同步搅盒。
+
 
 ## 已知限制
 
