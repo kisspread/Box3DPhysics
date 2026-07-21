@@ -18,7 +18,8 @@
   动过的 body（`b3World_GetBodyEvents` + `BatchUpdateInstancesTransforms`），
   实例按状态着色（灰=休眠，蓝→红=速度）。
 - **官方 sample 复现**：BoxTower / Dominoes（~5400 body）/ Bridge（150 板弹簧桥）/
-  BallAndChain / BulletStack（CCD）/ SensorVisit / CharacterPlayground。
+  BallAndChain / BulletStack（CCD）/ SensorVisit / CharacterPlayground /
+  **Washer**（复合 hull 滚筒 + 8000 盒，见下）。
 - **角色与交互**：运动学胶囊角色（移植官方 CharacterMover）、Ragdoll
   （移植 `shared/human.c`，14 骨骼 + spherical/revolute 关节限位）、
   可发射小球、软弹簧抓取拖拽（`ABox3DDemoPawn` + `ABox3DDemoGameMode`，开箱即玩）。
@@ -63,6 +64,27 @@ git clone --recurse-submodules <this-repo>
 - Chaos 会撞关卡里其他碰撞体（box3d 世界是隔离的），对比时注意清场。
 - 作者 Erin Catto 的建议（"不替代 Chaos 接口、Subsystem 持有 world、用内置
   scheduler"）与本插件架构一致。
+
+## Washer（Benchmark/Washer 复刻）
+
+- **碰撞构造（照搬官方 `shared/benchmarks.c` `CreateWasher`）**：滚筒是**一个
+  `b3_kinematicBody` 挂 40 个 convex hull shape**——36 块环形墙板（半径 16..18m、
+  深度 ±10m、每块 10°、边缘 10% 角重叠）+ 4 根径向辐条（半径 14..16m，每 90° 一根），
+  每块都是 8 顶点 `b3CreateHull` 板。角速度 25°/s 绕筒轴（box3d +Z → UE Y，轴交换是
+  反射变换，角速度作为赝矢量要额外取负号，见 `SpawnKinematicHullCompound`），
+  另有官方同款微小漂移速度 (0.1, 0, -0.2) cm/s。内容物 20³=**8000 个动态盒**
+  （半长 0.2m、间距 0.8m）堆在筒心。
+- **渲染**：滚筒无现成引擎 mesh，用 `UProceduralMeshComponent` 按同一份 hull 顶点生成
+  （每块板 6 面，法线按外朝自动翻面），每 tick `SetWorldTransform` 同步那一个
+  kinematic body——40 块板只同步一次；8000 内容盒走现有 ISM box bucket。
+- **API**：`UBox3DWorldSubsystem::SpawnKinematicHullCompound`（kinematic 复合 hull
+  body，无 ISM 实例）+ `GetInstanceTransform`。
+- **这个场景说明什么**：非凸容器不是只有 triangle mesh 一条路——box3d 的惯例是
+  **凸 hull 组合（compound）**，凸-凸碰撞比 mesh 快且稳；kinematic 驱动 + 8000 动态体
+  持续翻滚接触正是 `GetWasherCapacity` 标注 60000 contact 的压测点，检验的是 solver
+  在持续大量接触下的吞吐，而非堆叠静止场景。
+- **测试**：摆 `ABox3DSampleActor` → Sample 选 **Washer** → PIE。滚筒在 actor 上方
+  21m 处旋转搅盒；开 `stat unit` 看 8000 body + 复合滚筒的帧耗。
 
 ## 已知限制
 

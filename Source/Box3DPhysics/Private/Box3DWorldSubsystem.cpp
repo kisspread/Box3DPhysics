@@ -343,6 +343,61 @@ int32 UBox3DWorldSubsystem::SpawnAnchor(FVector Location)
 	return NewIndex;
 }
 
+int32 UBox3DWorldSubsystem::SpawnKinematicHullCompound(FVector Location, FQuat Rotation,
+	FVector AngularVelocityDegPerSec, FVector LinearVelocityCmPerSec,
+	const TArray<TArray<FVector>>& HullPointSets)
+{
+	if (!bWorldCreated || HullPointSets.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	b3BodyDef BodyDef = b3DefaultBodyDef();
+	BodyDef.type = b3_kinematicBody;
+	BodyDef.position = B3Convert::ToB3Pos(Location);
+	BodyDef.rotation = B3Convert::ToB3(Rotation);
+	BodyDef.linearVelocity = B3Convert::ToB3(LinearVelocityCmPerSec);
+	// Angular velocity is a pseudovector: under the Y<->Z reflection M (det -1) it transforms
+	// with an extra sign, w_b3 = -M * w_ue, unlike polar vectors (B3Convert::ToB3).
+	const FVector W = AngularVelocityDegPerSec * (PI / 180.0f);
+	BodyDef.angularVelocity = b3Vec3{ float(-W.X), float(-W.Z), float(-W.Y) };
+
+	const int32 NewIndex = Instances.AddDefaulted();
+	BodyDef.userData = reinterpret_cast<void*>(static_cast<intptr_t>(NewIndex));
+	b3BodyId BodyId = b3CreateBody(WorldId, &BodyDef);
+
+	b3ShapeDef ShapeDef = b3DefaultShapeDef();
+	for (const TArray<FVector>& Points : HullPointSets)
+	{
+		TArray<b3Vec3> B3Points;
+		B3Points.SetNumUninitialized(Points.Num());
+		for (int32 i = 0; i < Points.Num(); ++i)
+		{
+			const b3Pos P = B3Convert::ToB3Pos(Points[i]);
+			B3Points[i] = b3Vec3{ P.x, P.y, P.z };
+		}
+		b3HullData* Hull = b3CreateHull(B3Points.GetData(), B3Points.Num(), B3Points.Num());
+		b3CreateHullShape(BodyId, &ShapeDef, Hull);
+		b3DestroyHull(Hull);
+	}
+
+	FInstanceRecord& Rec = Instances[NewIndex];
+	Rec.BodyId = BodyId;
+	Rec.BucketIndex = INDEX_NONE;
+	Rec.InstanceIndex = INDEX_NONE;
+	return NewIndex;
+}
+
+FTransform UBox3DWorldSubsystem::GetInstanceTransform(int32 InstanceId) const
+{
+	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))
+	{
+		return FTransform::Identity;
+	}
+	const b3WorldTransform T = b3Body_GetTransform(Instances[InstanceId].BodyId);
+	return FTransform(B3Convert::ToUE(T.q), B3Convert::ToUE(T.p));
+}
+
 void UBox3DWorldSubsystem::ApplyLinearImpulse(int32 InstanceId, FVector Impulse, FVector WorldPoint)
 {
 	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))

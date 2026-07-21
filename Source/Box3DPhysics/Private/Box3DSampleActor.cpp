@@ -3,6 +3,7 @@
 #include "B3Convert.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "ProceduralMeshComponent.h"
 
 ABox3DSampleActor::ABox3DSampleActor()
 {
@@ -33,6 +34,7 @@ void ABox3DSampleActor::BeginPlay()
 	case EBox3DSample::BulletStack: BuildBulletStack(Subsystem, SampleOrigin); break;
 	case EBox3DSample::SensorVisit: BuildSensorVisit(Subsystem, SampleOrigin); break;
 	case EBox3DSample::CharacterPlayground: BuildCharacterPlayground(Subsystem, SampleOrigin); break;
+	case EBox3DSample::Washer: BuildWasher(Subsystem, SampleOrigin); break;
 	}
 }
 
@@ -58,6 +60,12 @@ void ABox3DSampleActor::Tick(float DeltaTime)
 	if (bTogglesInitialized && (bEnableStateColoring != bAppliedColoring || bCastShadow != bAppliedShadow))
 	{
 		ApplyToggles();
+	}
+
+	if (Sample == EBox3DSample::Washer && WasherMesh && Subsystem && WasherBodyId != INDEX_NONE)
+	{
+		// The drum is a single kinematic body with no ISM instance; mirror its transform.
+		WasherMesh->SetWorldTransform(Subsystem->GetInstanceTransform(WasherBodyId));
 	}
 
 	if (Sample == EBox3DSample::BulletStack && bRepeatLaunch)
@@ -291,4 +299,163 @@ void ABox3DSampleActor::BuildCharacterPlayground(UBox3DWorldSubsystem* Sub, cons
 	}
 	// Pushable big sphere.
 	Sub->SpawnSphere(U(Origin, 7.0f, 0.5f, -3.0f), FRotator::ZeroRotator, 50.0f, 1000.0f);
+}
+
+// ----------------------------------------------------------------------------
+// Benchmark/Washer (box3d shared/benchmarks.c CreateWasher).
+//
+// Drum: ONE b3_kinematicBody holding 40 convex hull shapes - 36 ring-segment
+// wall plates (r 16..18 m, depth z -10..+10 m, 10 deg per segment, 10% angular
+// overlap via qo) plus 4 radial spokes (r 14..16 m) every 90 deg. Angular
+// velocity 25 deg/s about the drum axis (box3d +Z -> UE Y; pseudovector sign
+// flips under the axis-swap reflection, hence -25 about UE +Y).
+// Contents: 20^3 = 8000 dynamic boxes (half extent 0.2 m, spacing 0.8 m)
+// centered in the drum.
+// ----------------------------------------------------------------------------
+
+void ABox3DSampleActor::BuildWasher(UBox3DWorldSubsystem* Sub, const FVector& Origin)
+{
+	const float r0 = 14.0f, r1 = 16.0f, r2 = 18.0f;
+	const FVector nd(0.0f, 0.0f, -10.0f); // box3d frame (Y-up), meters
+	const FVector pd(0.0f, 0.0f, 10.0f);
+
+	const float Angle = PI / 18.0f;
+	const FQuat Q(FVector(0.0f, 0.0f, 1.0f), Angle);
+	const FQuat Qo(FVector(0.0f, 0.0f, 1.0f), 0.1f * Angle);
+	const FQuat QoInv = Qo.Inverse();
+
+	TArray<TArray<FVector>> HullSets;
+	FVector u1(1.0f, 0.0f, 0.0f);
+	for (int32 i = 0; i < 36; ++i)
+	{
+		const FVector u2 = (i == 35) ? FVector(1.0f, 0.0f, 0.0f) : Q * u1;
+
+		auto EmitHull = [&HullSets](const FVector(&P)[8])
+		{
+			TArray<FVector> Set;
+			Set.Reserve(8);
+			for (int32 k = 0; k < 8; ++k)
+			{
+				// body-local, box3d (x,y,z) -> UE cm (x, z, y)
+				Set.Add(FVector(P[k].X * 100.0f, P[k].Z * 100.0f, P[k].Y * 100.0f));
+			}
+			HullSets.Add(MoveTemp(Set));
+		};
+
+		{	// wall plate, radius r1..r2 with 10% angular overlap on both edges
+			const FVector a1 = QoInv * u1;
+			const FVector a2 = Qo * u2;
+			const FVector P[8] = {
+				nd + r1 * a1, nd + r2 * a1, nd + r1 * a2, nd + r2 * a2,
+				pd + r1 * a1, pd + r2 * a1, pd + r1 * a2, pd + r2 * a2 };
+			EmitHull(P);
+		}
+
+		if (i % 9 == 0)
+		{	// radial spoke, radius r0..r1 along the u1 edge
+			const FVector P[8] = {
+				nd + r0 * u1, nd + r1 * u1, nd + r0 * u2, nd + r1 * u2,
+				pd + r0 * u1, pd + r1 * u1, pd + r0 * u2, pd + r1 * u2 };
+			EmitHull(P);
+		}
+
+		u1 = u2;
+	}
+
+	// Sample: kinematic drum, 25 deg/s about box3d +Z, tiny drift (0.001, -0.002, 0) m/s.
+	// Axis swap: box3d +Z -> UE +Y with a sign flip (pseudovector); drift -> (0.1, 0, -0.2) cm/s.
+	WasherBodyId = Sub->SpawnKinematicHullCompound(U(Origin, 0.0f, 21.0f, 0.0f), FQuat::Identity,
+		FVector(0.0, -25.0, 0.0), FVector(0.1, 0.0, -0.2), HullSets);
+	CreateWasherDrumVisual(HullSets);
+
+	// Contents: 20x20x20 dynamic boxes, half extent 0.2 m, spacing 0.8 m, drum-centered.
+	const int32 GridCount = 20;
+	const float a = 0.2f;
+	float x = -2.0f * a * GridCount;
+	for (int32 i = 0; i < GridCount; ++i)
+	{
+		float y = -2.0f * a * GridCount + 21.0f;
+		for (int32 j = 0; j < GridCount; ++j)
+		{
+			float z = -2.0f * a * GridCount;
+			for (int32 k = 0; k < GridCount; ++k)
+			{
+				Sub->SpawnBox(U(Origin, x, y, z), FRotator::ZeroRotator, FVector(a * 100.0f));
+				z += 4.0f * a;
+			}
+			y += 4.0f * a;
+		}
+		x += 4.0f * a;
+	}
+}
+
+void ABox3DSampleActor::CreateWasherDrumVisual(const TArray<TArray<FVector>>& LocalHullPoints)
+{
+	if (!WasherMesh)
+	{
+		WasherMesh = NewObject<UProceduralMeshComponent>(this);
+		WasherMesh->SetupAttachment(Root);
+		WasherMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		WasherMesh->SetMobility(EComponentMobility::Movable);
+		WasherMesh->RegisterComponent();
+	}
+
+	// Hull point order (see BuildWasher): 0..3 = back cap (inner,outer x edge1,edge2),
+	// 4..7 = front cap. Six quads per plate; winding fixed so cross(B-A, C-A) faces outward.
+	static const int32 Quads[6][4] = {
+		{ 0, 1, 3, 2 }, // back cap
+		{ 4, 6, 7, 5 }, // front cap
+		{ 0, 2, 6, 4 }, // inner wall
+		{ 1, 5, 7, 3 }, // outer wall
+		{ 0, 4, 5, 1 }, // edge-1 side
+		{ 2, 3, 7, 6 }, // edge-2 side
+	};
+
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UV0;
+
+	for (const TArray<FVector>& Hull : LocalHullPoints)
+	{
+		if (Hull.Num() != 8)
+		{
+			continue;
+		}
+		FVector Centroid = FVector::ZeroVector;
+		for (const FVector& P : Hull)
+		{
+			Centroid += P;
+		}
+		Centroid /= 8.0f;
+
+		for (const int32(&Quad)[4] : Quads)
+		{
+			const FVector& A = Hull[Quad[0]];
+			const FVector& B = Hull[Quad[1]];
+			const FVector& C = Hull[Quad[2]];
+			const FVector& D = Hull[Quad[3]];
+			FVector N = FVector::CrossProduct(B - A, C - A).GetSafeNormal();
+			const FVector FaceCenter = (A + B + C + D) * 0.25;
+			const bool bFlip = FVector::DotProduct(N, FaceCenter - Centroid) < 0.0;
+			if (bFlip)
+			{
+				N = -N;
+			}
+			const int32 Base = Verts.Num();
+			Verts.Append({ A, B, C, D });
+			Normals.Append({ N, N, N, N });
+			UV0.Append({ FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1) });
+			if (bFlip)
+			{
+				Tris.Append({ Base + 0, Base + 2, Base + 1, Base + 0, Base + 3, Base + 2 });
+			}
+			else
+			{
+				Tris.Append({ Base + 0, Base + 1, Base + 2, Base + 0, Base + 2, Base + 3 });
+			}
+		}
+	}
+
+	WasherMesh->CreateMeshSection(0, Verts, Tris, Normals, UV0, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 }

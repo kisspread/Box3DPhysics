@@ -19,7 +19,8 @@ public class Box3DPhysics : ModuleRules
 			"Engine",
 			"InputCore",
 			"PhysicsCore",
-			"Chaos"
+			"Chaos",
+			"ProceduralMeshComponent"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

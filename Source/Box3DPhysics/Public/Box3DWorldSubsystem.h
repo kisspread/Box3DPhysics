@@ -90,6 +90,19 @@ public:
 	/** Spawn an invisible static anchor body (for joints). No visual instance. */
 	int32 SpawnAnchor(FVector Location);
 
+	/** Spawn a kinematic compound body from multiple convex hulls (box3d Benchmark/Washer drum
+	 *  scheme: one b3_kinematicBody + one b3CreateHullShape per 8-point plate hull).
+	 *  HullPointSets: one array per hull, body-local UE cm. AngularVelocityDegPerSec is a UE
+	 *  axis-convention pseudovector (deg/s; internally converted with the reflection sign).
+	 *  LinearVelocityCmPerSec lets the caller replicate the sample's tiny kinematic drift.
+	 *  No visual instance is created - render it yourself (e.g. ProceduralMeshComponent) and
+	 *  sync with GetInstanceTransform each tick. Returns instance id, or INDEX_NONE. */
+	int32 SpawnKinematicHullCompound(FVector Location, FQuat Rotation, FVector AngularVelocityDegPerSec,
+		FVector LinearVelocityCmPerSec, const TArray<TArray<FVector>>& HullPointSets);
+
+	/** Current world transform of an instance body (UE cm, deg). */
+	FTransform GetInstanceTransform(int32 InstanceId) const;
+
 	/** Apply a linear impulse (UE units: cm/s * kg scaled consistently) at a world point. */
 	void ApplyLinearImpulse(int32 InstanceId, FVector Impulse, FVector WorldPoint);
 

@@ -24,7 +24,9 @@ enum class EBox3DSample : uint8
 	/** Events/Sensor Visit: box falls through a sensor volume, touch is visualized. */
 	SensorVisit,
 	/** Character/Mover playground: ramp, stairs, pushable boxes (use with ABox3DCharacterPawn). */
-	CharacterPlayground
+	CharacterPlayground,
+	/** Benchmark/Washer: kinematic compound-hull drum (36 wall + 4 spoke hulls) churning 8000 boxes. */
+	Washer
 };
 
 /**
@@ -76,10 +78,21 @@ private:
 	void BuildBulletStack(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void BuildSensorVisit(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void BuildCharacterPlayground(UBox3DWorldSubsystem* Sub, const FVector& Origin);
+	void BuildWasher(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void LaunchBullet();
+
+	/** Washer only: builds the drum visual (one PMC section, all plate hulls). */
+	void CreateWasherDrumVisual(const TArray<TArray<FVector>>& LocalHullPoints);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Root;
+
+	/** Washer drum visual (kinematic compound hull body has no ISM instance). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UProceduralMeshComponent> WasherMesh;
+
+	/** Washer drum body id in the subsystem (INDEX_NONE when not a Washer scene). */
+	int32 WasherBodyId = INDEX_NONE;
 
 	UBox3DWorldSubsystem* Subsystem = nullptr;
 	FVector SampleOrigin = FVector::ZeroVector;
