@@ -128,6 +128,11 @@ public:
 	/** World-frame angular velocity of a body (deg/s, UE axis convention). */
 	FVector GetAngularVelocityDegPerSec(int32 InstanceId) const;
 
+	/** World-frame angular momentum L = R * I_local * R^T * w (kg*cm^2/s, UE axis convention;
+	 *  pseudovector, converted with the reflection sign; x10000 so it matches the Chaos side
+	 *  which computes in cm natively). Conserved for torque-free motion. */
+	FVector GetAngularMomentum(int32 InstanceId) const;
+
 	/** World center of mass of a body (UE cm). */
 	FVector GetWorldCenterOfMass(int32 InstanceId) const;
 

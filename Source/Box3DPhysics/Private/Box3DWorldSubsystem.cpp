@@ -445,6 +445,15 @@ int32 UBox3DWorldSubsystem::SpawnDynamicHullCompound(FVector Location, FQuat Rot
 	}
 	b3Body_ApplyMassFromShapes(BodyId);
 
+	// Display-level gyro diagnostics (Verbose logs stay off by default; the compound spawn
+	// is the Dzhanibekov verification path, one line per scene).
+	{
+		const b3MassData MD = b3Body_GetMassData(BodyId);
+		UE_LOG(LogTemp, Display, TEXT("[Box3DSample] compound mass=%.2fkg com_ue=(%.3f,%.3f,%.3f)cm I_ue=(%.2f,%.2f,%.2f)kg*m^2"),
+			MD.mass, MD.center.x * 100.0f, MD.center.z * 100.0f, MD.center.y * 100.0f,
+			MD.inertia.cx.x, MD.inertia.cz.z, MD.inertia.cy.y);
+	}
+
 	// Set angular velocity AFTER the local center of mass is fixed (sample ordering).
 	if (!Options.InitialAngularVelocity.IsNearlyZero())
 	{
@@ -476,6 +485,21 @@ FVector UBox3DWorldSubsystem::GetAngularVelocityDegPerSec(int32 InstanceId) cons
 	const b3Vec3 W = b3Body_GetAngularVelocity(Instances[InstanceId].BodyId);
 	// Pseudovector inverse of the spawn conversion: w_ue = -M * w_b3.
 	return FVector(double(-W.x), double(-W.z), double(-W.y)) * (180.0 / PI);
+}
+
+FVector UBox3DWorldSubsystem::GetAngularMomentum(int32 InstanceId) const
+{
+	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))
+	{
+		return FVector::ZeroVector;
+	}
+	const b3BodyId BodyId = Instances[InstanceId].BodyId;
+	const b3Matrix3 I = b3Body_GetLocalRotationalInertia(BodyId); // about the COM, body frame
+	const b3Quat Q = b3Body_GetRotation(BodyId);
+	const b3Vec3 W = b3Body_GetAngularVelocity(BodyId);
+	const b3Vec3 Lw = b3RotateVector(Q, b3MulMV(I, b3InvRotateVector(Q, W)));
+	// Pseudovector conversion (same as angular velocity); kg*m^2/s -> kg*cm^2/s.
+	return FVector(double(-Lw.x), double(-Lw.z), double(-Lw.y)) * 10000.0;
 }
 
 FVector UBox3DWorldSubsystem::GetWorldCenterOfMass(int32 InstanceId) const

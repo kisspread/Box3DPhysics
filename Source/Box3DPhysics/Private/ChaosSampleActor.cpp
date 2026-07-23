@@ -59,10 +59,13 @@ void AChaosSampleActor::Tick(float DeltaTime)
 
 	if (Sample == EChaosSample::GyroscopicTorque && Subsystem && GyroBodyId != INDEX_NONE)
 	{
-		// Angular-velocity arrow: watch it flip sign periodically (Dzhanibekov).
-		const FVector W = Subsystem->GetAngularVelocityRadPerSec(GyroBodyId) * (180.0 / PI);
 		const FVector C = Subsystem->GetWorldCenterOfMass(GyroBodyId);
+		// Yellow: angular velocity (world frame, precesses / flips).
+		const FVector W = Subsystem->GetAngularVelocityRadPerSec(GyroBodyId) * (180.0 / PI);
 		DrawDebugDirectionalArrow(GetWorld(), C, C + W * 0.5f, 30.0f, FColor::Yellow, false, -1.0f, 0, 3.0f);
+		// Green: angular momentum (world frame, MUST stay constant - conserved quantity).
+		const FVector L = Subsystem->GetAngularMomentum(GyroBodyId);
+		DrawDebugDirectionalArrow(GetWorld(), C, C + L * 0.0002, 40.0f, FColor::Green, false, -1.0f, 0, 4.0f);
 	}
 
 	if (Sample == EChaosSample::Washer && Subsystem && WasherBodyId != INDEX_NONE)
@@ -298,6 +301,12 @@ void AChaosSampleActor::BuildGyroscopicTorque(UChaosSampleSubsystem* Sub, const 
 	FChaosSpawnOptions Opt = BodyOptions;
 	Opt.bDisableGravity = true;
 	Opt.InitialAngularVelocity = FVector(-0.01, -10.0, -0.01); // rad/s, UE world frame
+	// Dzhanibekov needs ZERO dissipation: the shared defaults (LinearDamping 0.01 /
+	// AngularDamping 0.05) would drain the spin like air drag. Scene-local override only.
+	Opt.LinearDamping = 0.0f;
+	Opt.AngularDamping = 0.0f;
+	Opt.bNeverSleep = true;
+	Opt.bGyroscopicTorque = true;
 
 	GyroBodyId = Sub->SpawnCompoundMixedEx(U(Origin, 0.0f, 2.0f, 0.0f),
 		FQuat(FVector(1.0, 0.0, 0.0), 0.5 * PI), ConvexSets, LocalBoxes, LocalBoxHalfExtents,

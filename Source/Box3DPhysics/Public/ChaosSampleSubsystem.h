@@ -72,6 +72,13 @@ struct FChaosSpawnOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector InitialAngularVelocity = FVector::ZeroVector;
 
+	/** Enable Chaos' gyroscopic torque integration (w x I*w) for this body.
+	 *  OFF by default in 5.6 (FRigidParticleControlFlags zero-init; applied in
+	 *  PBDRigidsEvolutionGBF.cpp via Utilities::GetAngularVelocityAdjustedForGyroscopicTorques
+	 *  only when GyroscopicTorqueEnabled()). REQUIRED for the Dzhanibekov flip. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bGyroscopicTorque = false;
+
 	/** Per-spawn override of p.Chaos.Collision.MarginFraction during CreateGeometry only
 	 *  (the CVar is read inside CreateGeometry per call). Negative = leave project setting.
 	 *  Chaos default margin for a 10cm-thick box is 0.5cm (2*5cm*0.05); box3d's
@@ -132,6 +139,10 @@ public:
 
 	/** World-frame angular velocity (rad/s, UE axes). */
 	FVector GetAngularVelocityRadPerSec(int32 RecordId) const;
+
+	/** World-frame angular momentum L = R_com * (I_diag * R_com^-1 * w) (kg*cm^2/s).
+	 *  Conserved for torque-free motion. */
+	FVector GetAngularMomentum(int32 RecordId) const;
 
 	/** World center of mass (UE cm). */
 	FVector GetWorldCenterOfMass(int32 RecordId) const;

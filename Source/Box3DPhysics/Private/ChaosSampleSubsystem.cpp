@@ -433,6 +433,18 @@ int32 UChaosSampleSubsystem::SpawnBody(int32 BucketIndex, const FKAggregateGeom&
 			Options.InitialAngularVelocity.Y, Options.InitialAngularVelocity.Z));
 	}
 
+	// Gyroscopic torque (w x I*w) is OPT-IN per body in 5.6: without it the integrator
+	// cannot produce the Dzhanibekov flip no matter how accurate the inertia tensor is.
+	if (Options.bGyroscopicTorque)
+	{
+		Body_External.SetGyroscopicTorqueEnabled(true);
+		// Display-level diagnostics for the gyro verification path (one line per scene).
+		UE_LOG(LogTemp, Display, TEXT("[ChaosSample] gyro mass=%.2fkg com=(%.3f,%.3f,%.3f)cm I=(%.2f,%.2f,%.2f)kg*cm^2 gyroscopic=on"),
+			(float)MassProps.Mass,
+			(float)MassProps.CenterOfMass.X, (float)MassProps.CenterOfMass.Y, (float)MassProps.CenterOfMass.Z,
+			(float)InertiaDiag.X, (float)InertiaDiag.Y, (float)InertiaDiag.Z);
+	}
+
 	const int32 NewIndex = Records.AddDefaulted();
 	FChaosRecord& Rec = Records[NewIndex];
 	Rec.Handle = Handle;
@@ -568,6 +580,23 @@ FVector UChaosSampleSubsystem::GetAngularVelocityRadPerSec(int32 RecordId) const
 	}
 	const Chaos::FVec3 W = Records[RecordId].Handle->GetGameThreadAPI().W();
 	return FVector(W.X, W.Y, W.Z);
+}
+
+FVector UChaosSampleSubsystem::GetAngularMomentum(int32 RecordId) const
+{
+	if (!Records.IsValidIndex(RecordId) || !Records[RecordId].Handle)
+	{
+		return FVector::ZeroVector;
+	}
+	const Chaos::FRigidBodyHandle_External& Body = Records[RecordId].Handle->GetGameThreadAPI();
+	// World inertia rotation is R * RotationOfMass (engine convention, see Chaos Utilities).
+	const Chaos::FRotation3 RCom = Chaos::FRotation3(Body.R()) * Body.RotationOfMass();
+	const Chaos::FVec3 W = Body.W();
+	const Chaos::FVec3 Wl = RCom.Inverse() * W;
+	const Chaos::FVec3 I = Body.I();
+	const Chaos::FVec3 Ll(I.X * Wl.X, I.Y * Wl.Y, I.Z * Wl.Z);
+	const Chaos::FVec3 L = RCom * Ll;
+	return FVector(L.X, L.Y, L.Z); // kg*cm^2/s
 }
 
 FVector UChaosSampleSubsystem::GetWorldCenterOfMass(int32 RecordId) const

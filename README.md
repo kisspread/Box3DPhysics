@@ -142,6 +142,21 @@ git clone --recurse-submodules <this-repo>
   两个 ISM 实例挂在同一个 body 上（subsystem 新增 compound extra-visuals 同步）。
   两侧 Tick 各画一条黄色角速度箭头（`DrawDebugDirectionalArrow`），翻转瞬间可见
   箭头周期性反向。
+- **零耗散要求**：贾尼别科夫效应要求角动量守恒——GyroscopicTorque 场景 spawn 时
+  强制 `LinearDamping=0 / AngularDamping=0`（场景内覆盖，不改共享默认），否则
+  Chaos 侧共享默认（0.01/0.05）会像空气阻力一样把旋转耗尽（实测箭头归零、不翻转
+  的根因之一）。gyro body 另设 `bNeverSleep`。
+- **Chaos 回转项必须显式开启（实测不翻转的根因之二）**：5.6 的积分器**支持**
+  回转力矩（`PBDRigidsEvolutionGBF.cpp` → `Utilities::GetAngularVelocityAdjustedForGyroscopicTorques`），
+  但是**逐 body 可选开关，默认关闭**（`FRigidParticleControlFlags` 零初始化）——
+  不开它，惯量张量再准也不会翻转。本场景经 `FChaosSpawnOptions::bGyroscopicTorque`
+  → `SetGyroscopicTorqueEnabled(true)` 开启。box3d 侧积分器原生含回转项，无需开关。
+- **可视化**：黄箭头 = 角速度 ω（世界系，画锥进动、周期性反向）；绿箭头 =
+  角动量 L = R·I·Rᵀ·ω（世界系，**必须恒定不动**——守恒量）。两侧单位统一
+  kg·cm²/s（box3d 侧 ×10⁴ 换算）。L 漂移即 solver 角动量不守恒的直接证据。
+- **诊断日志**：gyro spawn 的 mass/com/I 实测值用 **Display** 级别输出
+  （`[Box3DSample] compound ...` / `[ChaosSample] gyro ...`，两侧各一条；其他
+  spawn 日志保持 Verbose 不刷屏）。
 - **观察点**：翻转是否发生、翻转周期两侧是否接近、长时间（分钟级）是否发散/进动
   漂移。注意：翻转周期对扰动项（0.01）和积分细节敏感，两侧周期不必逐次对齐，
   定性行为（周期性符号反转、角速度矢量画锥）一致即算通过。

@@ -66,10 +66,13 @@ void ABox3DSampleActor::Tick(float DeltaTime)
 
 	if (Sample == EBox3DSample::GyroscopicTorque && Subsystem && GyroBodyId != INDEX_NONE)
 	{
-		// Angular-velocity arrow: watch it flip sign periodically (Dzhanibekov).
-		const FVector W = Subsystem->GetAngularVelocityDegPerSec(GyroBodyId);
 		const FVector C = Subsystem->GetWorldCenterOfMass(GyroBodyId);
+		// Yellow: angular velocity (world frame, precesses / flips).
+		const FVector W = Subsystem->GetAngularVelocityDegPerSec(GyroBodyId);
 		DrawDebugDirectionalArrow(GetWorld(), C, C + W * 0.5f, 30.0f, FColor::Yellow, false, -1.0f, 0, 3.0f);
+		// Green: angular momentum (world frame, MUST stay constant - conserved quantity).
+		const FVector L = Subsystem->GetAngularMomentum(GyroBodyId);
+		DrawDebugDirectionalArrow(GetWorld(), C, C + L * 0.0002, 40.0f, FColor::Green, false, -1.0f, 0, 4.0f);
 	}
 
 	if (Sample == EBox3DSample::Washer && WasherMesh && Subsystem && WasherBodyId != INDEX_NONE)
