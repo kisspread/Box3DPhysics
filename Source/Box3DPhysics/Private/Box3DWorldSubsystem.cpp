@@ -224,7 +224,14 @@ int32 UBox3DWorldSubsystem::SpawnShapeFull(EBox3DShapeType Type, FVector Locatio
 	BodyDef.position = B3Convert::ToB3Pos(Location);
 	BodyDef.rotation = B3Convert::ToB3(Rotation);
 	BodyDef.linearVelocity = B3Convert::ToB3(Options.InitialVelocity);
+	BodyDef.gravityScale = Options.GravityScale;
 	BodyDef.isBullet = Options.bBullet;
+	if (!Options.InitialAngularVelocity.IsNearlyZero())
+	{
+		// Pseudovector: w_b3 = -M * w_ue (reflection sign), deg/s -> rad/s.
+		const FVector W = Options.InitialAngularVelocity * (PI / 180.0f);
+		BodyDef.angularVelocity = b3Vec3{ float(-W.X), float(-W.Z), float(-W.Y) };
+	}
 	if (Options.SleepThreshold > 0.0f)
 	{
 		BodyDef.sleepThreshold = Options.SleepThreshold * B3Convert::CmToM;
@@ -398,6 +405,88 @@ FTransform UBox3DWorldSubsystem::GetInstanceTransform(int32 InstanceId) const
 	return FTransform(B3Convert::ToUE(T.q), B3Convert::ToUE(T.p));
 }
 
+int32 UBox3DWorldSubsystem::SpawnDynamicHullCompound(FVector Location, FQuat Rotation,
+	const TArray<TArray<FVector>>& HullPointSets, float Density, const FB3SpawnOptions& Options,
+	const TArray<FB3VisualAttachment>& Visuals)
+{
+	if (!bWorldCreated || HullPointSets.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	b3BodyDef BodyDef = b3DefaultBodyDef();
+	BodyDef.type = b3_dynamicBody;
+	BodyDef.position = B3Convert::ToB3Pos(Location);
+	BodyDef.rotation = B3Convert::ToB3(Rotation);
+	BodyDef.linearVelocity = B3Convert::ToB3(Options.InitialVelocity);
+	BodyDef.gravityScale = Options.GravityScale;
+
+	const int32 NewIndex = Instances.AddDefaulted();
+	BodyDef.userData = reinterpret_cast<void*>(static_cast<intptr_t>(NewIndex));
+	b3BodyId BodyId = b3CreateBody(WorldId, &BodyDef);
+
+	// Official GyroscopicTorque scheme: shapes do NOT update body mass individually;
+	// mass/COM/inertia come from one b3Body_ApplyMassFromShapes over the full compound.
+	b3ShapeDef ShapeDef = b3DefaultShapeDef();
+	ShapeDef.density = Density;
+	ShapeDef.updateBodyMass = false;
+	for (const TArray<FVector>& Points : HullPointSets)
+	{
+		TArray<b3Vec3> B3Points;
+		B3Points.SetNumUninitialized(Points.Num());
+		for (int32 i = 0; i < Points.Num(); ++i)
+		{
+			const b3Pos P = B3Convert::ToB3Pos(Points[i]);
+			B3Points[i] = b3Vec3{ P.x, P.y, P.z };
+		}
+		b3HullData* Hull = b3CreateHull(B3Points.GetData(), B3Points.Num(), B3Points.Num());
+		b3CreateHullShape(BodyId, &ShapeDef, Hull);
+		b3DestroyHull(Hull);
+	}
+	b3Body_ApplyMassFromShapes(BodyId);
+
+	// Set angular velocity AFTER the local center of mass is fixed (sample ordering).
+	if (!Options.InitialAngularVelocity.IsNearlyZero())
+	{
+		const FVector W = Options.InitialAngularVelocity * (PI / 180.0f);
+		b3Body_SetAngularVelocity(BodyId, b3Vec3{ float(-W.X), float(-W.Z), float(-W.Y) });
+	}
+
+	FInstanceRecord& Rec = Instances[NewIndex];
+	Rec.BodyId = BodyId;
+	Rec.BucketIndex = INDEX_NONE;
+	Rec.InstanceIndex = INDEX_NONE;
+
+	const FTransform BodyTM(Rotation, Location);
+	for (const FB3VisualAttachment& Attachment : Visuals)
+	{
+		UInstancedStaticMeshComponent* Bucket = Buckets[(int32)Attachment.Type];
+		const int32 InstanceIndex = Bucket->AddInstance(Attachment.VisualOffset * BodyTM, true);
+		Rec.ExtraVisuals.Add(MakeTuple((int32)Attachment.Type, InstanceIndex, Attachment.VisualOffset));
+	}
+	return NewIndex;
+}
+
+FVector UBox3DWorldSubsystem::GetAngularVelocityDegPerSec(int32 InstanceId) const
+{
+	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))
+	{
+		return FVector::ZeroVector;
+	}
+	const b3Vec3 W = b3Body_GetAngularVelocity(Instances[InstanceId].BodyId);
+	// Pseudovector inverse of the spawn conversion: w_ue = -M * w_b3.
+	return FVector(double(-W.x), double(-W.z), double(-W.y)) * (180.0 / PI);
+}
+
+FVector UBox3DWorldSubsystem::GetWorldCenterOfMass(int32 InstanceId) const
+{
+	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))
+	{
+		return FVector::ZeroVector;
+	}
+	return B3Convert::ToUE(b3Body_GetWorldCenter(Instances[InstanceId].BodyId));
+}
+
 void UBox3DWorldSubsystem::ApplyLinearImpulse(int32 InstanceId, FVector Impulse, FVector WorldPoint)
 {
 	if (!bWorldCreated || !Instances.IsValidIndex(InstanceId))
@@ -546,12 +635,20 @@ void UBox3DWorldSubsystem::SyncMovedBodies()
 			continue;
 		}
 		const FInstanceRecord& Rec = Instances[(int32)Raw];
-		if (Rec.InstanceIndex == INDEX_NONE)
+		const FTransform BodyTM(B3Convert::ToUE(Ev.transform.q), B3Convert::ToUE(Ev.transform.p), FVector::OneVector);
+		if (Rec.InstanceIndex != INDEX_NONE)
+		{
+			Pending.FindOrAdd(Rec.BucketIndex).Add({ Rec.InstanceIndex, Rec.VisualOffset * BodyTM });
+		}
+		// Compound-body extra visuals ride the same body transform.
+		for (const TTuple<int32, int32, FTransform>& Extra : Rec.ExtraVisuals)
+		{
+			Pending.FindOrAdd(Extra.Get<0>()).Add({ Extra.Get<1>(), Extra.Get<2>() * BodyTM });
+		}
+		if (Rec.InstanceIndex == INDEX_NONE && Rec.ExtraVisuals.Num() == 0)
 		{
 			continue;
 		}
-		Pending.FindOrAdd(Rec.BucketIndex).Add({ Rec.InstanceIndex,
-			Rec.VisualOffset * FTransform(B3Convert::ToUE(Ev.transform.q), B3Convert::ToUE(Ev.transform.p), FVector::OneVector) });
 
 		// Per-instance state coloring: asleep -> -1 (gray), else normalized speed 0..1 (blue -> red).
 		if (bEnableStateColoring)
@@ -567,7 +664,14 @@ void UBox3DWorldSubsystem::SyncMovedBodies()
 			if (FMath::Abs(Value - Rec.LastColorValue) > 0.05f)
 			{
 				Instances[(int32)Raw].LastColorValue = Value;
-				Buckets[Rec.BucketIndex]->SetCustomDataValue(Rec.InstanceIndex, 0, Value);
+				if (Rec.InstanceIndex != INDEX_NONE)
+				{
+					Buckets[Rec.BucketIndex]->SetCustomDataValue(Rec.InstanceIndex, 0, Value);
+				}
+				for (const TTuple<int32, int32, FTransform>& Extra : Rec.ExtraVisuals)
+				{
+					Buckets[Extra.Get<0>()]->SetCustomDataValue(Extra.Get<1>(), 0, Value);
+				}
 			}
 		}
 	}

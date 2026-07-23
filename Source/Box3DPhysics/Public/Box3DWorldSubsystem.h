@@ -45,6 +45,23 @@ struct FB3SpawnOptions
 	/** Spawn as a static (immovable) body. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bStatic = false;
+
+	/** Gravity scale multiplier (box3d bodyDef.gravityScale; 0 = weightless, GyroscopicTorque). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float GravityScale = 1.0f;
+
+	/** Initial angular velocity in deg/s, UE axis convention. Pseudovector: converted with
+	 *  the reflection sign (w_b3 = -M * w_ue), same as SpawnKinematicHullCompound. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector InitialAngularVelocity = FVector::ZeroVector;
+};
+
+/** One extra ISM visual attached to a compound body (shape bucket + body-local offset). */
+struct FB3VisualAttachment
+{
+	EBox3DShapeType Type = EBox3DShapeType::Box;
+	/** Body-local UE transform incl. mesh scale (multiplied inner-first with the body TM). */
+	FTransform VisualOffset = FTransform::Identity;
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBox3DSensorBeginTouch, FVector /*SensorLocation*/, FVector /*VisitorLocation*/);
@@ -99,6 +116,20 @@ public:
 	 *  sync with GetInstanceTransform each tick. Returns instance id, or INDEX_NONE. */
 	int32 SpawnKinematicHullCompound(FVector Location, FQuat Rotation, FVector AngularVelocityDegPerSec,
 		FVector LinearVelocityCmPerSec, const TArray<TArray<FVector>>& HullPointSets);
+
+	/** Spawn a DYNAMIC compound body from convex hull point sets (body-local UE cm).
+	 *  Shapes are created with updateBodyMass=false and b3Body_ApplyMassFromShapes runs
+	 *  after all shapes exist (official GyroscopicTorque scheme), so the local COM and the
+	 *  asymmetric inertia tensor come from the full compound. Visuals attach ISM instances
+	 *  to the single body (e.g. box + capsule for the gyro). Returns instance id. */
+	int32 SpawnDynamicHullCompound(FVector Location, FQuat Rotation, const TArray<TArray<FVector>>& HullPointSets,
+		float Density, const FB3SpawnOptions& Options, const TArray<FB3VisualAttachment>& Visuals);
+
+	/** World-frame angular velocity of a body (deg/s, UE axis convention). */
+	FVector GetAngularVelocityDegPerSec(int32 InstanceId) const;
+
+	/** World center of mass of a body (UE cm). */
+	FVector GetWorldCenterOfMass(int32 InstanceId) const;
 
 	/** Current world transform of an instance body (UE cm, deg). */
 	FTransform GetInstanceTransform(int32 InstanceId) const;
@@ -195,6 +226,8 @@ private:
 		FVector Scale = FVector::OneVector;
 		/** Local visual offset (incl. mesh scale) applied after the body transform. */
 		FTransform VisualOffset = FTransform::Identity;
+		/** Extra ISM visuals of a compound body (bucket, instance, body-local offset). */
+		TArray<TTuple<int32, int32, FTransform>> ExtraVisuals;
 		// Last written state-color value (-2 = never written), for dirty checking.
 		float LastColorValue = -2.0f;
 	};

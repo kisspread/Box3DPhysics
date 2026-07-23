@@ -1,6 +1,7 @@
 #include "ChaosSampleActor.h"
 #include "ChaosSampleSubsystem.h"
 #include "WasherMeshBuilder.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 
 AChaosSampleActor::AChaosSampleActor()
@@ -40,6 +41,7 @@ void AChaosSampleActor::BeginPlay()
 	case EChaosSample::Dominoes: BuildDominoes(Subsystem, SampleOrigin); break;
 	case EChaosSample::BulletStack: BuildBulletStack(Subsystem, SampleOrigin); break;
 	case EChaosSample::Washer: BuildWasher(Subsystem, SampleOrigin); break;
+	case EChaosSample::GyroscopicTorque: BuildGyroscopicTorque(Subsystem, SampleOrigin); break;
 	}
 
 	Subsystem->FlushPendingAdds();
@@ -53,6 +55,14 @@ void AChaosSampleActor::Tick(float DeltaTime)
 	if (bTogglesInitialized && (bEnableStateColoring != bAppliedColoring || bCastShadow != bAppliedShadow))
 	{
 		ApplyToggles();
+	}
+
+	if (Sample == EChaosSample::GyroscopicTorque && Subsystem && GyroBodyId != INDEX_NONE)
+	{
+		// Angular-velocity arrow: watch it flip sign periodically (Dzhanibekov).
+		const FVector W = Subsystem->GetAngularVelocityRadPerSec(GyroBodyId) * (180.0 / PI);
+		const FVector C = Subsystem->GetWorldCenterOfMass(GyroBodyId);
+		DrawDebugDirectionalArrow(GetWorld(), C, C + W * 0.5f, 30.0f, FColor::Yellow, false, -1.0f, 0, 3.0f);
 	}
 
 	if (Sample == EChaosSample::Washer && Subsystem && WasherBodyId != INDEX_NONE)
@@ -241,4 +251,55 @@ void AChaosSampleActor::BuildWasher(UChaosSampleSubsystem* Sub, const FVector& O
 		}
 		x += 4.0f * a;
 	}
+}
+
+// ----------------------------------------------------------------------------
+// Chaos mirror of Bodies/Gyroscopic Torque (Dzhanibekov effect).
+//
+// Same compound as the box3d side: 32-gon cylinder rod (radius 15cm, length 60cm,
+// along local +Z, base at origin - an FKConvexElem from the exact same point set,
+// so geometry matches the box3d hull vertex-for-vertex) + paddle box
+// (half 100x10x5cm, FKBoxElem). Chaos works in UE coordinates natively: rotation
+// quat(X, +90deg) and initial spin (-0.01, -10, -0.01) rad/s are the same UE-frame
+// values the box3d side converts to. Mass/COM/inertia come from
+// CalculateMassPropertiesFromShapeCollection over both shapes (see SpawnBody);
+// expected principal moments about the COM: I_x=3.5 < I_z=13.9 < I_y=16.7 kg*m^2
+// (UE local axes), spin about the local intermediate axis -> periodic flips.
+// The [ChaosSample] spawn verbose log prints mass/com/I for verification.
+// ----------------------------------------------------------------------------
+
+void AChaosSampleActor::BuildGyroscopicTorque(UChaosSampleSubsystem* Sub, const FVector& Origin)
+{
+	// 32-gon cylinder rod, body-local UE cm (identical to the box3d side's hull points).
+	TArray<FVector> RodPoints;
+	RodPoints.Reserve(64);
+	for (int32 i = 0; i < 32; ++i)
+	{
+		const float Alpha = 2.0f * PI * i / 32.0f;
+		const float C = 15.0f * FMath::Cos(Alpha);
+		const float S = 15.0f * FMath::Sin(Alpha);
+		RodPoints.Add(FVector(C, S, 0.0f));
+		RodPoints.Add(FVector(C, S, 60.0f));
+	}
+	TArray<TArray<FVector>> ConvexSets;
+	ConvexSets.Add(RodPoints);
+
+	TArray<FTransform> LocalBoxes;
+	LocalBoxes.Add(FTransform::Identity);
+	TArray<FVector> LocalBoxHalfExtents;
+	LocalBoxHalfExtents.Add(FVector(100.0f, 10.0f, 5.0f));
+
+	// Visuals mirror the box3d side: bucket 0 (cube) for the paddle, bucket 2 (cylinder
+	// mesh) for the rod. Same mesh scales: cube 100cm, cylinder 100 dia / 100 tall.
+	TArray<TTuple<int32, FTransform>> Visuals;
+	Visuals.Add(MakeTuple(0, FTransform(FQuat::Identity, FVector::ZeroVector, FVector(2.0, 0.2, 0.1))));
+	Visuals.Add(MakeTuple(2, FTransform(FQuat::Identity, FVector(0.0, 0.0, 30.0), FVector(0.3, 0.3, 0.6))));
+
+	FChaosSpawnOptions Opt = BodyOptions;
+	Opt.bDisableGravity = true;
+	Opt.InitialAngularVelocity = FVector(-0.01, -10.0, -0.01); // rad/s, UE world frame
+
+	GyroBodyId = Sub->SpawnCompoundMixedEx(U(Origin, 0.0f, 2.0f, 0.0f),
+		FQuat(FVector(1.0, 0.0, 0.0), 0.5 * PI), ConvexSets, LocalBoxes, LocalBoxHalfExtents,
+		Visuals, 1000.0f, Opt);
 }

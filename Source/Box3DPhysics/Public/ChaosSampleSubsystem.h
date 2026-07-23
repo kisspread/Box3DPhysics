@@ -62,6 +62,16 @@ struct FChaosSpawnOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bKinematic = false;
 
+	/** Disable gravity (FActorCreationParams.bEnableGravity = false; weightless gyro).
+	 *  Chaos per-body gravity is boolean - there is no gravity scale. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bDisableGravity = false;
+
+	/** Initial angular velocity, rad/s, UE/world frame (Chaos SetW). Zero = none.
+	 *  NOTE: no axis conversion here - Chaos works in UE coordinates natively. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FVector InitialAngularVelocity = FVector::ZeroVector;
+
 	/** Per-spawn override of p.Chaos.Collision.MarginFraction during CreateGeometry only
 	 *  (the CVar is read inside CreateGeometry per call). Negative = leave project setting.
 	 *  Chaos default margin for a 10cm-thick box is 0.5cm (2*5cm*0.05); box3d's
@@ -111,6 +121,21 @@ public:
 	int32 SpawnCompoundBoxEx(FVector Location, FQuat Rotation, const TArray<FTransform>& LocalPlates,
 		const TArray<FVector>& LocalHalfExtents, float Density, const FChaosSpawnOptions& Options);
 
+	/** Spawn one body from convex hulls (FKConvexElem per point set, body-local UE cm)
+	 *  plus oriented boxes, with extra ISM visuals ((bucket, local offset) pairs;
+	 *  bucket indices: 0=box, 1=sphere, 2=cylinder). Mass properties incl. the
+	 *  asymmetric inertia tensor come from CalculateMassPropertiesFromShapeCollection
+	 *  over ALL shapes (SpawnBody). GyroscopicTorque uses this. Returns record id. */
+	int32 SpawnCompoundMixedEx(FVector Location, FQuat Rotation, const TArray<TArray<FVector>>& ConvexPointSets,
+		const TArray<FTransform>& LocalBoxes, const TArray<FVector>& LocalBoxHalfExtents,
+		const TArray<TTuple<int32, FTransform>>& Visuals, float Density, const FChaosSpawnOptions& Options);
+
+	/** World-frame angular velocity (rad/s, UE axes). */
+	FVector GetAngularVelocityRadPerSec(int32 RecordId) const;
+
+	/** World center of mass (UE cm). */
+	FVector GetWorldCenterOfMass(int32 RecordId) const;
+
 	/** Kinematic target for a body spawned with bKinematic (Chaos kinematic bodies follow
 	 *  their kinematic target; velocity does not integrate them). */
 	void SetKinematicTargetTransform(int32 RecordId, const FTransform& Target);
@@ -142,6 +167,8 @@ private:
 		int32 BucketIndex = INDEX_NONE;
 		int32 InstanceIndex = INDEX_NONE;
 		FTransform VisualOffset = FTransform::Identity;
+		/** Extra ISM visuals of a compound body: (bucket, instance, body-local offset). */
+		TArray<TTuple<int32, int32, FTransform>> ExtraVisuals;
 		bool bDynamic = false;
 		// Last written state-color value (-2 = never written), for dirty checking.
 		float LastColorValue = -2.0f;

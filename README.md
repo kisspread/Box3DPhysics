@@ -122,6 +122,32 @@ git clone --recurse-submodules <this-repo>
   在持续大量接触下的吞吐，而非堆叠静止场景。
 
 
+## Gyroscopic Torque（贾尼别科夫效应对比）
+
+- **物理背景**：自由旋转的刚体绕最大/最小惯量轴稳定，绕**中间惯量轴**不稳定——
+  微小扰动会周期性放大成 180° 翻转（网球拍定理 / Dzhanibekov effect）。这个场景
+  对比的是两侧 solver 的**旋转积分保真度**，惯性张量的真实性是效应核心。
+- **构造（照搬官方 `sample_bodies.cpp` GyroscopicTorque）**：失重（box3d
+  `gravityScale=0` / Chaos `bDisableGravity`）动态复合体——32 边形圆柱杆
+  （半径 0.15m、长 0.6m，从原点沿局部竖轴）+ 平板盒（b3 半长 1.0×0.05×0.1m），
+  `updateBodyMass=false` 后统一 `ApplyMassFromShapes`（Chaos 侧走
+  `CalculateMassPropertiesFromShapeCollection`）。初始角速度 b3 世界系
+  (0.01, 0.01, 10) rad/s——UE 世界系 (-0.01, -10, -0.01) rad/s（赝矢量过反射映射
+  带负号），box3d 侧经选项换算，Chaos 侧 `SetW` 直写。
+- **惯量验证**（解析值，密度 1000）：总质量 82.41kg（杆 42.41 + 盒 40），COM 偏
+  15.4cm；绕 COM 主惯量 I₁=3.53 < I₂=13.94 < I₃=16.73 kg·m²，体轴分解后角速度
+  主要绕**中间轴**（I₂）→ 翻转应发生。Chaos 侧 spawn Verbose 日志输出实测
+  `mass/com/I=(x,y,z)` 可对照。
+- **渲染**：杆走 cylinder/capsule bucket（VisualOffset z+30cm），板走 box bucket，
+  两个 ISM 实例挂在同一个 body 上（subsystem 新增 compound extra-visuals 同步）。
+  两侧 Tick 各画一条黄色角速度箭头（`DrawDebugDirectionalArrow`），翻转瞬间可见
+  箭头周期性反向。
+- **观察点**：翻转是否发生、翻转周期两侧是否接近、长时间（分钟级）是否发散/进动
+  漂移。注意：翻转周期对扰动项（0.01）和积分细节敏感，两侧周期不必逐次对齐，
+  定性行为（周期性符号反转、角速度矢量画锥）一致即算通过。
+- **测试**：`ABox3DSampleActor` / `AChaosSampleActor` Sample 选 **GyroscopicTorque**，
+  并排摆放（间距几米即可，无地面交互），PIE 看箭头与杆的翻转节奏。
+
 ## 已知限制
 
 - 仅 Win64 编辑器环境验证过；打包构建未测试（状态着色材质是编辑器下运行时

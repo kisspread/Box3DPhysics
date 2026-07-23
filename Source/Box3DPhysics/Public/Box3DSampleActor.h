@@ -26,7 +26,9 @@ enum class EBox3DSample : uint8
 	/** Character/Mover playground: ramp, stairs, pushable boxes (use with ABox3DCharacterPawn). */
 	CharacterPlayground,
 	/** Benchmark/Washer: kinematic compound-hull drum (36 wall + 4 spoke hulls) churning 8000 boxes. */
-	Washer
+	Washer,
+	/** Bodies/Gyroscopic Torque: weightless rod+paddle compound spinning about its intermediate axis (Dzhanibekov effect). */
+	GyroscopicTorque
 };
 
 /**
@@ -83,6 +85,7 @@ private:
 	void BuildSensorVisit(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void BuildCharacterPlayground(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void BuildWasher(UBox3DWorldSubsystem* Sub, const FVector& Origin);
+	void BuildGyroscopicTorque(UBox3DWorldSubsystem* Sub, const FVector& Origin);
 	void LaunchBullet();
 
 	UPROPERTY(VisibleAnywhere)
@@ -94,6 +97,9 @@ private:
 
 	/** Washer drum body id in the subsystem (INDEX_NONE when not a Washer scene). */
 	int32 WasherBodyId = INDEX_NONE;
+
+	/** GyroscopicTorque body id (for the angular-velocity debug arrow). */
+	int32 GyroBodyId = INDEX_NONE;
 
 	UBox3DWorldSubsystem* Subsystem = nullptr;
 	FVector SampleOrigin = FVector::ZeroVector;

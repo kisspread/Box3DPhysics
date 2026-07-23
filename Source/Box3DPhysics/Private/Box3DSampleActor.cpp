@@ -36,6 +36,7 @@ void ABox3DSampleActor::BeginPlay()
 	case EBox3DSample::SensorVisit: BuildSensorVisit(Subsystem, SampleOrigin); break;
 	case EBox3DSample::CharacterPlayground: BuildCharacterPlayground(Subsystem, SampleOrigin); break;
 	case EBox3DSample::Washer: BuildWasher(Subsystem, SampleOrigin); break;
+	case EBox3DSample::GyroscopicTorque: BuildGyroscopicTorque(Subsystem, SampleOrigin); break;
 	}
 }
 
@@ -61,6 +62,14 @@ void ABox3DSampleActor::Tick(float DeltaTime)
 	if (bTogglesInitialized && (bEnableStateColoring != bAppliedColoring || bCastShadow != bAppliedShadow))
 	{
 		ApplyToggles();
+	}
+
+	if (Sample == EBox3DSample::GyroscopicTorque && Subsystem && GyroBodyId != INDEX_NONE)
+	{
+		// Angular-velocity arrow: watch it flip sign periodically (Dzhanibekov).
+		const FVector W = Subsystem->GetAngularVelocityDegPerSec(GyroBodyId);
+		const FVector C = Subsystem->GetWorldCenterOfMass(GyroBodyId);
+		DrawDebugDirectionalArrow(GetWorld(), C, C + W * 0.5f, 30.0f, FColor::Yellow, false, -1.0f, 0, 3.0f);
 	}
 
 	if (Sample == EBox3DSample::Washer && WasherMesh && Subsystem && WasherBodyId != INDEX_NONE)
@@ -357,4 +366,63 @@ void ABox3DSampleActor::BuildWasher(UBox3DWorldSubsystem* Sub, const FVector& Or
 		}
 		x += 4.0f * a;
 	}
+}
+
+// ----------------------------------------------------------------------------
+// Bodies/Gyroscopic Torque (box3d sample_bodies.cpp, Dzhanibekov effect).
+//
+// One weightless dynamic body: 32-gon cylinder rod (radius 0.15 m, length 0.6 m,
+// along the local up axis, base at the origin) + flat paddle box (half extents
+// 1.0 x 0.05 x 0.1 m in box3d axes). Mass/COM/inertia from b3Body_ApplyMassFromShapes
+// over the compound; spin set afterwards: (0.01, 0.01, 10) rad/s in box3d world axes.
+// Principal moments about the COM (box3d local axes): I_x=3.5 < I_y=13.9 < I_z=16.7
+// kg*m^2; in the body frame the spin is about the INTERMEDIATE axis -> periodic
+// flips. In UE axes: rod along +Z (offset +30cm), paddle half (100, 10, 5)cm,
+// spin mostly about -Y: (-0.01, -10, -0.01) rad/s.
+// ----------------------------------------------------------------------------
+
+void ABox3DSampleActor::BuildGyroscopicTorque(UBox3DWorldSubsystem* Sub, const FVector& Origin)
+{
+	// 32-gon cylinder rod, body-local UE cm: ring radius 15, z from 0 to 60.
+	TArray<FVector> RodPoints;
+	RodPoints.Reserve(64);
+	for (int32 i = 0; i < 32; ++i)
+	{
+		const float Alpha = 2.0f * PI * i / 32.0f;
+		const float C = 15.0f * FMath::Cos(Alpha);
+		const float S = 15.0f * FMath::Sin(Alpha);
+		RodPoints.Add(FVector(C, S, 0.0f));
+		RodPoints.Add(FVector(C, S, 60.0f));
+	}
+
+	// Paddle box, half extents (100, 10, 5) cm, centered at the origin.
+	TArray<FVector> BoxPoints;
+	for (int32 sx = -1; sx <= 1; sx += 2)
+	{
+		for (int32 sy = -1; sy <= 1; sy += 2)
+		{
+			for (int32 sz = -1; sz <= 1; sz += 2)
+			{
+				BoxPoints.Add(FVector(100.0f * sx, 10.0f * sy, 5.0f * sz));
+			}
+		}
+	}
+
+	TArray<TArray<FVector>> HullSets;
+	HullSets.Add(RodPoints);
+	HullSets.Add(BoxPoints);
+
+	FB3SpawnOptions Opt;
+	Opt.GravityScale = 0.0f;
+	Opt.InitialAngularVelocity = FVector(-0.01, -10.0, -0.01) * (180.0 / PI); // rad/s -> deg/s
+
+	// Visuals: box bucket for the paddle (engine cube 100cm), capsule bucket for the rod
+	// (engine cylinder mesh 100 dia / 100 tall; capsule look approximates the 32-gon rod).
+	TArray<FB3VisualAttachment> Visuals;
+	Visuals.Add({ EBox3DShapeType::Box, FTransform(FQuat::Identity, FVector::ZeroVector, FVector(2.0, 0.2, 0.1)) });
+	Visuals.Add({ EBox3DShapeType::Capsule, FTransform(FQuat::Identity, FVector(0.0, 0.0, 30.0), FVector(0.3, 0.3, 0.6)) });
+
+	// box3d rotation quat(axisX, -PI/2) == UE quat(axisX, +PI/2) under the reflection.
+	GyroBodyId = Sub->SpawnDynamicHullCompound(U(Origin, 0.0f, 2.0f, 0.0f),
+		FQuat(FVector(1.0, 0.0, 0.0), 0.5 * PI), HullSets, 1000.0f, Opt, Visuals);
 }

@@ -193,9 +193,10 @@ void UChaosSampleSubsystem::CreateBuckets(UWorld* InWorld)
 	}
 #endif
 
-	Buckets.SetNum(2);
+	Buckets.SetNum(3);
 	Buckets[0] = MakeBucket(InWorld, LoadBasicMesh(TEXT("/Engine/BasicShapes/Cube.Cube")), TEXT("ChaosBucket_Box"), StateMaterial);
 	Buckets[1] = MakeBucket(InWorld, LoadBasicMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere")), TEXT("ChaosBucket_Sphere"), StateMaterial);
+	Buckets[2] = MakeBucket(InWorld, LoadBasicMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder")), TEXT("ChaosBucket_Cylinder"), StateMaterial);
 	GroundBucket = MakeBucket(InWorld, LoadBasicMesh(TEXT("/Engine/BasicShapes/Cube.Cube")), TEXT("ChaosBucket_Ground"), nullptr);
 }
 
@@ -303,7 +304,7 @@ int32 UChaosSampleSubsystem::SpawnBody(int32 BucketIndex, const FKAggregateGeom&
 	ActorParams.bStatic = Options.bStatic;
 	ActorParams.bQueryOnly = false;
 	ActorParams.bSimulatePhysics = !Options.bStatic;
-	ActorParams.bEnableGravity = !Options.bStatic;
+	ActorParams.bEnableGravity = !Options.bStatic && !Options.bDisableGravity;
 
 	FPhysicsActorHandle Handle;
 	FPhysicsInterface::CreateActor(ActorParams, Handle);
@@ -424,6 +425,13 @@ int32 UChaosSampleSubsystem::SpawnBody(int32 BucketIndex, const FKAggregateGeom&
 	{
 		Body_External.SetV(Options.InitialVelocity);
 	}
+	// Set angular velocity AFTER mass props (matches the box3d sample ordering: the local
+	// center of mass must be fixed first). rad/s, world frame - Chaos is UE-native, no conversion.
+	if (!Options.bStatic && !Options.InitialAngularVelocity.IsNearlyZero())
+	{
+		Body_External.SetW(Chaos::FVec3(Options.InitialAngularVelocity.X,
+			Options.InitialAngularVelocity.Y, Options.InitialAngularVelocity.Z));
+	}
 
 	const int32 NewIndex = Records.AddDefaulted();
 	FChaosRecord& Rec = Records[NewIndex];
@@ -440,9 +448,10 @@ int32 UChaosSampleSubsystem::SpawnBody(int32 BucketIndex, const FKAggregateGeom&
 
 	// Self-check: confirm the material properties actually reached the Chaos shape.
 	const float AppliedFriction = MatHandle.Get() ? MatHandle.Get()->Friction : -1.0f;
-	UE_LOG(LogTemp, Verbose, TEXT("[ChaosSample] body=%d mass=%.2fkg friction=%.2f restitution=%.2f com=(%.3f,%.3f,%.3f)"),
+	UE_LOG(LogTemp, Verbose, TEXT("[ChaosSample] body=%d mass=%.2fkg friction=%.2f restitution=%.2f com=(%.3f,%.3f,%.3f) I=(%.1f,%.1f,%.1f)"),
 		NewIndex, (float)MassProps.Mass, AppliedFriction, Options.Restitution,
-		(float)MassProps.CenterOfMass.X, (float)MassProps.CenterOfMass.Y, (float)MassProps.CenterOfMass.Z);
+		(float)MassProps.CenterOfMass.X, (float)MassProps.CenterOfMass.Y, (float)MassProps.CenterOfMass.Z,
+		(float)InertiaDiag.X, (float)InertiaDiag.Y, (float)InertiaDiag.Z);
 	return NewIndex;
 }
 
@@ -506,6 +515,71 @@ FTransform UChaosSampleSubsystem::GetBodyTransform(int32 RecordId) const
 	return FTransform(Body.R(), Body.X());
 }
 
+int32 UChaosSampleSubsystem::SpawnCompoundMixedEx(FVector Location, FQuat Rotation,
+	const TArray<TArray<FVector>>& ConvexPointSets, const TArray<FTransform>& LocalBoxes,
+	const TArray<FVector>& LocalBoxHalfExtents, const TArray<TTuple<int32, FTransform>>& Visuals,
+	float Density, const FChaosSpawnOptions& Options)
+{
+	FKAggregateGeom Agg;
+	for (const TArray<FVector>& Points : ConvexPointSets)
+	{
+		FKConvexElem& Elem = Agg.ConvexElems.AddDefaulted_GetRef();
+		Elem.VertexData = Points;
+		Elem.UpdateElemBox();
+	}
+	for (int32 i = 0; i < LocalBoxes.Num(); ++i)
+	{
+		FKBoxElem& Elem = Agg.BoxElems.AddDefaulted_GetRef();
+		const FVector& H = LocalBoxHalfExtents[i];
+		Elem.X = H.X * 2.0f; // FKBoxElem extents are FULL sizes
+		Elem.Y = H.Y * 2.0f;
+		Elem.Z = H.Z * 2.0f;
+		Elem.Center = LocalBoxes[i].GetLocation();
+		Elem.Rotation = LocalBoxes[i].GetRotation().Rotator();
+	}
+
+	const FTransform WorldTM(Rotation, Location);
+	const int32 RecordId = SpawnBody(INDEX_NONE, Agg, WorldTM, Density, Options, FTransform::Identity);
+	if (RecordId == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	FChaosRecord& Rec = Records[RecordId];
+	for (const TTuple<int32, FTransform>& Visual : Visuals)
+	{
+		const int32 BucketIndex = Visual.Get<0>();
+		if (!Buckets.IsValidIndex(BucketIndex) || !Buckets[BucketIndex])
+		{
+			continue;
+		}
+		const FTransform& Offset = Visual.Get<1>();
+		const int32 InstanceIndex = Buckets[BucketIndex]->AddInstance(Offset * WorldTM, true);
+		Rec.ExtraVisuals.Add(MakeTuple(BucketIndex, InstanceIndex, Offset));
+	}
+	return RecordId;
+}
+
+FVector UChaosSampleSubsystem::GetAngularVelocityRadPerSec(int32 RecordId) const
+{
+	if (!Records.IsValidIndex(RecordId) || !Records[RecordId].Handle)
+	{
+		return FVector::ZeroVector;
+	}
+	const Chaos::FVec3 W = Records[RecordId].Handle->GetGameThreadAPI().W();
+	return FVector(W.X, W.Y, W.Z);
+}
+
+FVector UChaosSampleSubsystem::GetWorldCenterOfMass(int32 RecordId) const
+{
+	if (!Records.IsValidIndex(RecordId) || !Records[RecordId].Handle)
+	{
+		return FVector::ZeroVector;
+	}
+	const Chaos::FRigidBodyHandle_External& Body = Records[RecordId].Handle->GetGameThreadAPI();
+	return Body.X() + Body.R() * FVector(Body.CenterOfMass());
+}
+
 void UChaosSampleSubsystem::FlushPendingAdds()
 {
 	if (PendingAdds.Num() == 0)
@@ -549,13 +623,20 @@ void UChaosSampleSubsystem::SyncBodies()
 	for (int32 Idx = 0; Idx < Records.Num(); ++Idx)
 	{
 		const FChaosRecord& Rec = Records[Idx];
-		if (!Rec.bDynamic || Rec.InstanceIndex == INDEX_NONE || !Rec.Handle)
+		if (!Rec.bDynamic || !Rec.Handle || (Rec.InstanceIndex == INDEX_NONE && Rec.ExtraVisuals.Num() == 0))
 		{
 			continue;
 		}
 		const Chaos::FRigidBodyHandle_External& Body = Rec.Handle->GetGameThreadAPI();
 		const FTransform BodyTM(Body.R(), Body.X(), FVector::OneVector);
-		Pending.FindOrAdd(Rec.BucketIndex).Add({ Rec.InstanceIndex, Rec.VisualOffset * BodyTM });
+		if (Rec.InstanceIndex != INDEX_NONE)
+		{
+			Pending.FindOrAdd(Rec.BucketIndex).Add({ Rec.InstanceIndex, Rec.VisualOffset * BodyTM });
+		}
+		for (const TTuple<int32, int32, FTransform>& Extra : Rec.ExtraVisuals)
+		{
+			Pending.FindOrAdd(Extra.Get<0>()).Add({ Extra.Get<1>(), Extra.Get<2>() * BodyTM });
+		}
 
 		// Per-instance state coloring (same values as the box3d side):
 		// asleep -> -1 (gray), else normalized speed 0..1 (blue -> red, 6 m/s reference).
@@ -570,7 +651,14 @@ void UChaosSampleSubsystem::SyncBodies()
 			if (FMath::Abs(Value - Rec.LastColorValue) > 0.05f)
 			{
 				Records[Idx].LastColorValue = Value;
-				Buckets[Rec.BucketIndex]->SetCustomDataValue(Rec.InstanceIndex, 0, Value);
+				if (Rec.InstanceIndex != INDEX_NONE)
+				{
+					Buckets[Rec.BucketIndex]->SetCustomDataValue(Rec.InstanceIndex, 0, Value);
+				}
+				for (const TTuple<int32, int32, FTransform>& Extra : Rec.ExtraVisuals)
+				{
+					Buckets[Extra.Get<0>()]->SetCustomDataValue(Extra.Get<1>(), 0, Value);
+				}
 			}
 		}
 	}

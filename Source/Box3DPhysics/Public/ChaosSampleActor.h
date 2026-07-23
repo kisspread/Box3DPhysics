@@ -19,7 +19,9 @@ enum class EChaosSample : uint8
 	/** Continuous/Bullet vs Stack: CCD bullet sphere vs box stack and thin wall. */
 	BulletStack,
 	/** Benchmark/Washer: kinematic compound-box drum churning 8000 boxes (mirrors box3d side). */
-	Washer
+	Washer,
+	/** Bodies/Gyroscopic Torque: weightless rod+paddle compound about its intermediate axis (mirrors box3d side). */
+	GyroscopicTorque
 };
 
 /**
@@ -76,6 +78,7 @@ private:
 	void BuildDominoes(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void BuildBulletStack(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void BuildWasher(UChaosSampleSubsystem* Sub, const FVector& Origin);
+	void BuildGyroscopicTorque(UChaosSampleSubsystem* Sub, const FVector& Origin);
 	void LaunchBullet();
 
 	UPROPERTY(VisibleAnywhere)
@@ -87,6 +90,9 @@ private:
 
 	// Washer kinematic drive state (Chaos kinematic bodies follow their target transform).
 	int32 WasherBodyId = INDEX_NONE;
+
+	/** GyroscopicTorque body id (for the angular-velocity debug arrow). */
+	int32 GyroBodyId = INDEX_NONE;
 	FVector WasherCenter = FVector::ZeroVector;
 	float WasherAngleDeg = 0.0f;
 
