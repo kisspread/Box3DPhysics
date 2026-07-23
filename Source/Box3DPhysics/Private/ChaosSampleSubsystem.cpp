@@ -16,6 +16,7 @@
 #include "PhysicsEngine/AggregateGeom.h"          // FKAggregateGeom
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"  // FRigidBodyHandle_External
 #include "Chaos/MassProperties.h"                 // CalculateMassPropertiesFromShapeCollection
+#include "Chaos/Convex.h"                        // Chaos::FConvex runtime convex builder
 #include "Chaos/ImplicitObjectUnion.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"   // UPhysicalMaterial (PhysicsCore)
 #include "Engine/DirectionalLight.h"
@@ -538,6 +539,19 @@ int32 UChaosSampleSubsystem::SpawnCompoundMixedEx(FVector Location, FQuat Rotati
 		FKConvexElem& Elem = Agg.ConvexElems.AddDefaulted_GetRef();
 		Elem.VertexData = Points;
 		Elem.UpdateElemBox();
+		// CreateGeometry reads GetChaosConvexMesh() and SILENTLY SKIPS the elem when it is
+		// null (ChaosInterfaceUtils.cpp in 5.6) - raw VertexData alone is NOT enough; the
+		// Chaos convex is normally built by UBodySetup cooking, which we bypass. Build it
+		// directly from the same points (margin 0: CreateGeometry puts the margin on the
+		// Instanced wrapper, not the inner convex). Verified symptom before this fix: only
+		// the FKBoxElem counted, mass was 40kg instead of 82.41kg.
+		TArray<Chaos::FVec3> ChaosPoints;
+		ChaosPoints.SetNumUninitialized(Points.Num());
+		for (int32 i = 0; i < Points.Num(); ++i)
+		{
+			ChaosPoints[i] = Chaos::FVec3((float)Points[i].X, (float)Points[i].Y, (float)Points[i].Z);
+		}
+		Elem.SetConvexMeshObject(Chaos::FConvexPtr(new Chaos::FConvex(ChaosPoints, 0.0f)));
 	}
 	for (int32 i = 0; i < LocalBoxes.Num(); ++i)
 	{
