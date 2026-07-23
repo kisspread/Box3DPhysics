@@ -20,6 +20,7 @@ public class Box3DPhysics : ModuleRules
 			"InputCore",
 			"PhysicsCore",
 			"Chaos",
+			"ChaosCore",
 			"ProceduralMeshComponent"
 		});
 

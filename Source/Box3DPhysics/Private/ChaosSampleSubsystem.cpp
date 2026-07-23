@@ -545,11 +545,11 @@ int32 UChaosSampleSubsystem::SpawnCompoundMixedEx(FVector Location, FQuat Rotati
 		// directly from the same points (margin 0: CreateGeometry puts the margin on the
 		// Instanced wrapper, not the inner convex). Verified symptom before this fix: only
 		// the FKBoxElem counted, mass was 40kg instead of 82.41kg.
-		TArray<Chaos::FVec3> ChaosPoints;
+		TArray<Chaos::FVec3f> ChaosPoints;
 		ChaosPoints.SetNumUninitialized(Points.Num());
 		for (int32 i = 0; i < Points.Num(); ++i)
 		{
-			ChaosPoints[i] = Chaos::FVec3((float)Points[i].X, (float)Points[i].Y, (float)Points[i].Z);
+			ChaosPoints[i] = Chaos::FVec3f((float)Points[i].X, (float)Points[i].Y, (float)Points[i].Z);
 		}
 		Elem.SetConvexMeshObject(Chaos::FConvexPtr(new Chaos::FConvex(ChaosPoints, 0.0f)));
 	}
